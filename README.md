@@ -222,11 +222,13 @@ output_dir=outputs/volsplat-acid-256x256-test
 If you find our work useful for your research, please consider citing us:
 
 ```bibtex
-@article{wang2025volsplat,
-  title={VolSplat: Rethinking Feed-Forward 3D Gaussian Splatting with Voxel-Aligned Prediction},
-  author={Wang, Weijie and Chen, Yeqing and Zhang, Zeyu and Liu, Hengyu and Wang, Haoxiao and Feng, Zhiyuan and Qin, Wenkang and Chen, Feng and Zhu, Zheng and Chen, Donny Y. and Zhuang, Bohan},
-  journal={arXiv preprint arXiv:2509.19297},
-  year={2025}
+@inproceedings{wang2026volsplat,
+  title={Volsplat: Rethinking feed-forward 3d gaussian splatting with voxel-aligned prediction},
+  author={Wang, Weijie and Chen, Yeqing and Zhang, Zeyu and Liu, Hengyu and Wang, Haoxiao and Feng, Zhiyuan and Qin, Wenkang and Chen, Feng and Bian, Jia-Wang and Zhu, Zheng and others},
+  booktitle={European Conference on Computer Vision},
+  pages={1--19},
+  year={2026},
+  organization={Springer}
 }
 ```
 
