@@ -143,8 +143,8 @@ Pre-trained inference-only checkpoints (optimizer and scheduler states stripped)
 
 | Model | Codebase | Regime | Resolution | Size | Benchmarks | Download |
 | :--- | :--- | :--- | :---: | :---: | :--- | :---: |
-| `volsplatpp_dl3dv_512x960.ckpt` | `volsplat2/` | Posed & Pose-Free (2–128v) | $512 \times 960$ | 4.33 GiB | DL3DV, ScanNet, ScanNet++, 3D Depth, Per-Scene Init | [download](https://huggingface.co/lhmd/VolSplat/resolve/main/volsplatpp_dl3dv_512x960.ckpt) |
-| `volsplatpp_re10k_acid.ckpt` | `volsplat2/` | Posed & Pose-Free (6–32v) | $256 \times 448$ | 4.33 GiB | RealEstate10K, ACID | [download](https://huggingface.co/lhmd/VolSplat/resolve/main/volsplatpp_re10k_acid.ckpt) |
+| `volsplatpp_dl3dv_512x960.ckpt` | `volsplat2/` | Posed & Pose-Free (2–128v) | $512 \times 960$ ($m=2.15$) | 4.33 GiB | DL3DV (DL3DV-only), Zero-Shot ScanNet & ACID, 3D Depth, Per-Scene Init | [download](https://huggingface.co/lhmd/VolSplat/resolve/main/volsplatpp_dl3dv_512x960.ckpt) |
+| `volsplatpp_re10k_acid.ckpt` | `volsplat2/` | Posed & Pose-Free (6–32v) | $256 \times 256$ (enc. $384 \times 384$, $m=1.0$) | 4.33 GiB | RealEstate10K, ACID (RE10K/ACID-adapted 30/70 stage-3 soup + FoV-cal head) | [download](https://huggingface.co/lhmd/VolSplat/resolve/main/volsplatpp_re10k_acid.ckpt) |
 
 ### VolSplat (ECCV 2026)
 
@@ -221,20 +221,25 @@ python scripts/eval.py \
   --num_views 32 --stride 6 --height 512 --width 960 \
   --output_json outputs/eval_dl3dv_32v.json
 
-# DL3DV 32-view evaluation (512x960, pose-free)
+# DL3DV 32-view evaluation (512x960, pose-free: 'sim3' or unposed 'native')
 python scripts/eval.py \
   --checkpoint ../checkpoints/volsplatpp_dl3dv_512x960.ckpt \
   --data_dir datasets/dl3dv_bench_torch_960 \
   --num_views 32 --stride 6 --height 512 --width 960 \
-  --pose_free \
-  --output_json outputs/eval_dl3dv_32v_pf.json
+  --pose_free --pose_free_mode sim3 \
+  --lpips_max_dim 512 \
+  --output_json outputs/eval_dl3dv_32v_pf.json \
+  --save_per_scene_json outputs/eval_dl3dv_32v_pf_per_scene.json
 
-# RealEstate10K evaluation (256x448)
+# RealEstate10K 12-view evaluation (256x256 target, 384x384 context encoder, m=1.0)
 python scripts/eval.py \
   --checkpoint ../checkpoints/volsplatpp_re10k_acid.ckpt \
   --experiment volsplat2_re10k \
   --data_dir datasets/re10k/test \
-  --num_views 12 --stride 6 --height 256 --width 448 \
+  --num_views 12 --stride 10 \
+  --enc_height 384 --enc_width 384 \
+  --height 256 --width 256 \
+  --lpips_max_dim 512 \
   --output_json outputs/eval_re10k_12v.json
 ```
 
@@ -291,7 +296,7 @@ If you find **VolSplat 2** or **VolSplat** useful for your research, please cons
 
 ## Contact
 
-If you have any questions, please open an issue on this repository or contact Weijie Wang at `wangweijie@zju.edu.cn`.
+If you have any questions, please open an issue on this repository or contact Weijie Wang at `zjuwjwang@gmail.com` (or `wangweijie@zju.edu.cn`).
 
 ## Acknowledgements
 

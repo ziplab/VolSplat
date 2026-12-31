@@ -1259,7 +1259,11 @@ class MultiViewDepthVGGTOmega(nn.Module):
                 device_type=images.device.type,
                 build_intrinsics=False,
             )
-            if self.align_metric_scale and extrinsics is not None:
+            if (
+                self.align_metric_scale
+                and self.geometry_mode != "predicted_camera_native"
+                and extrinsics is not None
+            ):
                 metric_scale, _ = compute_metric_scale_with_fallback(
                     predicted_w2c.detach().float(),
                     extrinsics.detach().float(),
@@ -1416,7 +1420,7 @@ class MultiViewDepthVGGTOmega(nn.Module):
         metric_scale_valid = torch.ones(
             batch_size, device=depth.device, dtype=torch.bool
         )
-        if self.align_metric_scale:
+        if self.align_metric_scale and self.geometry_mode != "predicted_camera_native":
             if extrinsics is None:
                 raise ValueError("target c2w extrinsics are required for metric scale alignment")
             metric_scale, metric_scale_valid = compute_metric_scale_with_fallback(

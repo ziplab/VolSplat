@@ -40,9 +40,21 @@ def compute_psnr(
     return -10 * mse.log10()
 
 
+def canonicalize_device(device: torch.device | str) -> torch.device:
+    """Canonicalize ``cuda`` -> ``cuda:<current_device>`` so cache keys never duplicate."""
+    dev = torch.device(device)
+    if dev.type == "cuda" and dev.index is None:
+        dev = torch.device("cuda", torch.cuda.current_device())
+    return dev
+
+
 @cache
-def get_lpips(device: torch.device) -> LPIPS:
+def _get_lpips_cached(device: torch.device) -> LPIPS:
     return LPIPS(net="vgg").to(device)
+
+
+def get_lpips(device: torch.device | str) -> LPIPS:
+    return _get_lpips_cached(canonicalize_device(device))
 
 
 @torch.no_grad()

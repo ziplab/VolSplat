@@ -1448,6 +1448,7 @@ class EncoderVolSplatCfg:
     appearance_depth_refine: bool = False
     appearance_stem_bf16: bool = False
     vggt_max_long_side: Optional[int] = None
+    encoder_input_shape: Optional[list[int]] = None
     vggt_dense_head_bf16: bool = False
     spatial_feature_skip_upsample: bool = False
     epipolar_metric_scale_refine: bool = False
@@ -1666,6 +1667,74 @@ class EncoderVolSplatCfg:
     )
     moge3_shell_max_log_depth_step: float = 0.25
     moge3_shell_refine_depth: bool = True
+
+
+VALID_VGGT_GEOMETRY_MODES = (
+    "dataset_camera_scaled_depth",
+    "predicted_camera_sim3",
+    "predicted_camera_native",
+)
+
+
+def resolve_vggt_geometry_mode(
+    orig_geo_mode: Optional[str],
+    *,
+    training: bool,
+    pose_free_prob: float = 0.0,
+    pose_free: Optional[bool] = None,
+    geometry_mode: Optional[str] = None,
+    rand_sample: Optional[float] = None,
+) -> tuple[Optional[str], bool]:
+    """Resolve effective VGGT geometry mode and pose-free flag for a forward pass.
+
+    Decouples eval/inference pose-free activation from ``self.training``:
+    - Explicit ``geometry_mode`` always takes precedence.
+    - Explicit ``pose_free=True`` activates ``predicted_camera_sim3`` (or preserves an
+      already-active pose-free mode such as ``predicted_camera_native``).
+    - Explicit ``pose_free=False`` forces ``dataset_camera_scaled_depth`` (posed).
+    - When neither override is passed:
+      * If ``orig_geo_mode`` is already a pose-free mode, keep it active in both
+        training and eval.
+      * During training, ``pose_free_prob`` stochastically activates
+        ``predicted_camera_sim3``.
+      * During eval, ``pose_free_prob >= 1.0`` deterministically activates
+        ``predicted_camera_sim3`` while fractional training values (e.g. ``0.55``)
+        remain posed.
+    """
+    if geometry_mode is not None:
+        if geometry_mode not in VALID_VGGT_GEOMETRY_MODES:
+            raise ValueError(
+                f"Unsupported geometry_mode={geometry_mode!r}; expected one of "
+                f"{VALID_VGGT_GEOMETRY_MODES}"
+            )
+        return (
+            geometry_mode,
+            geometry_mode in ("predicted_camera_sim3", "predicted_camera_native"),
+        )
+
+    if pose_free is True:
+        if orig_geo_mode in ("predicted_camera_sim3", "predicted_camera_native"):
+            return orig_geo_mode, True
+        return "predicted_camera_sim3", True
+
+    if pose_free is False:
+        return (
+            "dataset_camera_scaled_depth" if orig_geo_mode is not None else None,
+            False,
+        )
+
+    if orig_geo_mode in ("predicted_camera_sim3", "predicted_camera_native"):
+        return orig_geo_mode, True
+
+    if orig_geo_mode == "dataset_camera_scaled_depth":
+        if training and pose_free_prob > 0.0:
+            u = 0.0 if pose_free_prob >= 1.0 else (0.0 if rand_sample is None else float(rand_sample))
+            if u < pose_free_prob:
+                return "predicted_camera_sim3", True
+        elif not training and pose_free_prob >= 1.0:
+            return "predicted_camera_sim3", True
+
+    return orig_geo_mode, False
 
 
 class EncoderVolSplat(Encoder[EncoderVolSplatCfg]):
@@ -3159,6 +3228,9 @@ class EncoderVolSplat(Encoder[EncoderVolSplatCfg]):
         visualization_dump: Optional[dict] = None,
         scene_names: Optional[list] = None,
         ues_voxelnet: bool = True,
+        pose_free: Optional[bool] = None,
+        geometry_mode: Optional[str] = None,
+        return_projection_features: bool = False,
     ):
         b, v = context["image"].shape[:2]
         if context["image"].is_cuda:
@@ -3173,42 +3245,64 @@ class EncoderVolSplat(Encoder[EncoderVolSplatCfg]):
         ):
             base_depth = self.depth_predictor.predict_frozen_base_depth(
                 images=context['image'],
-                extrinsics=context['extrinsics'],
-                near=context['near'],
-                far=context['far'],
+                extrinsics=context.get('extrinsics'),
+                near=context.get('near'),
+                far=context.get('far'),
             )
 
         orig_geo_mode = getattr(self.depth_predictor, 'geometry_mode', None)
+        orig_align_metric_scale = getattr(self.depth_predictor, 'align_metric_scale', None)
         pf_prob = float(getattr(self.cfg, 'pose_free_prob', 0.0))
-        use_pose_free = (
-            self.training
-            and pf_prob > 0.0
+        rand_sample = None
+        if (
+            geometry_mode is None
+            and pose_free is None
+            and self.training
+            and 0.0 < pf_prob < 1.0
             and orig_geo_mode == 'dataset_camera_scaled_depth'
-            and float(torch.rand((), device=context['image'].device).item()) < pf_prob
+        ):
+            rand_sample = float(torch.rand((), device=context['image'].device).item())
+        effective_geo_mode, use_pose_free = resolve_vggt_geometry_mode(
+            orig_geo_mode,
+            training=self.training,
+            pose_free_prob=pf_prob,
+            pose_free=pose_free,
+            geometry_mode=geometry_mode,
+            rand_sample=rand_sample,
         )
-        if use_pose_free:
-            self.depth_predictor.geometry_mode = 'predicted_camera_sim3'
+        if effective_geo_mode is not None and hasattr(self.depth_predictor, 'geometry_mode'):
+            self.depth_predictor.geometry_mode = effective_geo_mode
+        if orig_align_metric_scale is not None and effective_geo_mode is not None:
+            if effective_geo_mode == 'predicted_camera_native':
+                self.depth_predictor.align_metric_scale = False
+            elif effective_geo_mode == 'predicted_camera_sim3':
+                self.depth_predictor.align_metric_scale = True
+            else:
+                self.depth_predictor.align_metric_scale = bool(orig_align_metric_scale)
         try:
             results_dict = self.depth_predictor(
                 images=context["image"],
-                intrinsics=context["intrinsics"],
-                extrinsics=context["extrinsics"],
-                near=context["near"],
-                far=context["far"],
+                intrinsics=context.get("intrinsics"),
+                extrinsics=context.get("extrinsics"),
+                near=context.get("near"),
+                far=context.get("far"),
             )
         finally:
-            if orig_geo_mode is not None:
+            if orig_geo_mode is not None and hasattr(self.depth_predictor, 'geometry_mode'):
                 self.depth_predictor.geometry_mode = orig_geo_mode
+            if orig_align_metric_scale is not None and hasattr(self.depth_predictor, 'align_metric_scale'):
+                self.depth_predictor.align_metric_scale = orig_align_metric_scale
         self._last_pose_free_batch = bool(use_pose_free)
+        self._last_geometry_mode = effective_geo_mode
 
         # 获取深度预测结果
         depth = results_dict['depth']  # [B, V, H, W] 度量深度
         depth_confidence = results_dict["depth_conf"]
         projection_intrinsics = results_dict.get(
-            "projection_intrinsics", context["intrinsics"]
+            "projection_intrinsics", context.get("intrinsics")
         )
         projection_extrinsics = results_dict.get(
-            "projection_extrinsics", context["extrinsics"]
+            "projection_extrinsics", context.get("extrinsics")
         )
         if projection_intrinsics is None or projection_extrinsics is None:
             raise RuntimeError("VGGT geometry path did not provide projection cameras")
@@ -3325,6 +3419,7 @@ class EncoderVolSplat(Encoder[EncoderVolSplatCfg]):
                 encoder_stats=encoder_stats,
                 b=b,
                 v=v,
+                return_projection_features=return_projection_features,
             )
 
         surface_gaussian_head_mode = getattr(
@@ -4242,7 +4337,10 @@ class EncoderVolSplat(Encoder[EncoderVolSplatCfg]):
                 "depths": depth,
                 "base_depths": base_depth,
                 "pose_free_batch": bool(getattr(self, "_last_pose_free_batch", False)),
-                "projection_features": None if self.training else out,
+                "geometry_mode": getattr(self, "_last_geometry_mode", None),
+                "projection_features": (
+                    out if (return_projection_features and not self.training) else None
+                ),
                 "voxel_resolutions": packed_voxel_res,
                 "stats": encoder_stats,
                 "projection_extrinsics": projection_extrinsics,
@@ -4263,6 +4361,7 @@ class EncoderVolSplat(Encoder[EncoderVolSplatCfg]):
         encoder_stats: dict,
         b: int,
         v: int,
+        return_projection_features: bool = False,
     ):
         """Decode one Gaussian per context pixel, with no surface-voxel merge.
 
@@ -4439,7 +4538,13 @@ class EncoderVolSplat(Encoder[EncoderVolSplatCfg]):
             return {
                 "gaussians": packed,
                 "depths": depth,
-                "projection_features": dense_features,
+                "pose_free_batch": bool(getattr(self, "_last_pose_free_batch", False)),
+                "geometry_mode": getattr(self, "_last_geometry_mode", None),
+                "projection_features": (
+                    dense_features
+                    if (return_projection_features and not self.training)
+                    else None
+                ),
                 "stats": encoder_stats,
                 "projection_extrinsics": projection_extrinsics,
                 "projection_intrinsics": projection_intrinsics,

@@ -8,6 +8,8 @@ from plyfile import PlyData, PlyElement
 from scipy.spatial.transform import Rotation as R
 from torch import Tensor
 
+from ..misc.gsplat_sh import rotate_gsplat_sh
+
 
 def construct_list_of_attributes(num_rest: int) -> list[str]:
     attributes = ["x", "y", "z", "nx", "ny", "nz"]
@@ -37,27 +39,44 @@ def export_ply(
     # Apply the rotation to the means (Gaussian positions).
     means = einsum(view_rotation, means, "i j, ... j -> ... i")
 
-    # Apply the rotation to the Gaussian rotations.
+    # Apply the rotation to the Gaussian rotations (input xyzw -> PLY wxyz).
     rotations = R.from_quat(rotations.detach().cpu().numpy()).as_matrix()
     rotations = view_rotation.detach().cpu().numpy() @ rotations
     rotations = R.from_matrix(rotations).as_quat()
     x, y, z, w = rearrange(rotations, "g xyzw -> xyzw g")
     rotations = np.stack((w, x, y, z), axis=-1)
 
-    # Since our axes are swizzled for the spherical harmonics, we only export the DC band
-    harmonics_view_invariant = harmonics[..., 0]
+    # Rotate all SH bands into the exported camera-aligned frame in gsplat's real SH basis
+    # and preserve BOTH DC (f_dc_*) and higher-order (f_rest_*) bands losslessly.
+    harmonics_rot = rotate_gsplat_sh(harmonics, view_rotation)
+    f_dc = harmonics_rot[..., 0].detach().cpu().contiguous().numpy()
+    d_sh = int(harmonics_rot.shape[-1])
+    num_rest = 3 * max(0, d_sh - 1)
+    if d_sh > 1:
+        f_rest = harmonics_rot[..., 1:].reshape(means.shape[0], num_rest).detach().cpu().contiguous().numpy()
+    else:
+        f_rest = np.empty((means.shape[0], 0), dtype=np.float32)
 
-    dtype_full = [(attribute, "f4") for attribute in construct_list_of_attributes(0)]
+    safe_opacities = opacities.detach().float().clamp(min=1e-6, max=1.0 - 1e-6)
+    safe_scales = scales.detach().float().clamp(min=1e-8)
+
+    dtype_full = [(attribute, "f4") for attribute in construct_list_of_attributes(num_rest)]
     elements = np.empty(means.shape[0], dtype=dtype_full)
-    attributes = (
-        means.detach().cpu().numpy(),
-        torch.zeros_like(means).detach().cpu().numpy(),
-        harmonics_view_invariant.detach().cpu().contiguous().numpy(),
-        torch.logit(opacities[..., None]).detach().cpu().numpy(),
-        scales.log().detach().cpu().numpy(),
-        rotations,
+    parts = [
+        means.detach().float().cpu().numpy(),
+        np.zeros((means.shape[0], 3), dtype=np.float32),
+        f_dc.astype(np.float32, copy=False),
+    ]
+    if num_rest > 0:
+        parts.append(f_rest.astype(np.float32, copy=False))
+    parts.extend(
+        [
+            torch.logit(safe_opacities[..., None]).cpu().numpy(),
+            safe_scales.log().cpu().numpy(),
+            rotations.astype(np.float32, copy=False),
+        ]
     )
-    attributes = np.concatenate(attributes, axis=1)
+    attributes = np.concatenate(parts, axis=1)
     elements[:] = list(map(tuple, attributes))
     path.parent.mkdir(exist_ok=True, parents=True)
     PlyData([PlyElement.describe(elements, "vertex")]).write(path)

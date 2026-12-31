@@ -2754,6 +2754,7 @@ class ModelWrapper(LightningModule):
             batch["context"],
             self.global_step,
             deterministic=False,
+            return_projection_features=not self.train_cfg.no_log_projections,
         )
 
         pred_depths = None

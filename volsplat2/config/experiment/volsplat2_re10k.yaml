@@ -1,5 +1,9 @@
 # @package _global_
 # VolSplat 2: RealEstate10K / ACID Adaptation Configuration
+# Evaluated at 256x256 square target resolution with 384x384 context encoder input and m=1.0.
+# Provenance: volsplatpp_re10k_acid.ckpt is RE10K/ACID-adapted (30/70 stage3 soup +
+# post-hoc FoV-calibrated camera head); use volsplatpp_dl3dv_512x960.ckpt (DL3DV-only,
+# 512x960, m=2.15) for strict zero-shot transfer (ScanNet & zero-shot ACID).
 defaults:
   - /experiment/volsplat2_dl3dv
   - _self_
@@ -8,13 +12,20 @@ dataset:
   name: re10k
   roots:
     - datasets/re10k
-  image_shape: [256, 448]
+  image_shape: [256, 256]
   ori_image_shape: [360, 640]
+  resolution_context_schedule: null
   view_sampler:
     num_context_views:
       - 6
       - 32
     num_target_views: 8
+
+model:
+  encoder:
+    vggt_max_long_side: 384
+    encoder_input_shape: [384, 384]
+    voxel_pixel_footprint_multiplier: 1.0
 
 optimizer:
   lr: 1.e-4
