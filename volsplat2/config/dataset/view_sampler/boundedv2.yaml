@@ -1,0 +1,24 @@
+name: boundedv2
+
+num_target_views: 8
+num_context_views: 6
+
+min_distance_between_context_views: 45 
+max_distance_between_context_views: 135 
+max_distance_to_context_views: 0
+
+context_gap_warm_up_steps: 10000 #30000
+target_gap_warm_up_steps: 0
+
+initial_min_distance_between_context_views: 25 #25 
+initial_max_distance_between_context_views: 45 #45 
+initial_max_distance_to_context_views: 0
+scale_context_gap_by_view_count: true
+ensure_target_capacity: false
+# Training-only self-consistency supervision. Validation and test targets remain
+# disjoint from context views regardless of this value.
+train_num_context_targets: 0
+log_uniform_context_views: false
+dynamic_target_views: false
+stratified_target_sampling: false
+max_frame_stride_per_view: 0

@@ -1,0 +1,4 @@
+opacity:
+  weight: 0.003
+  entropy_weight: 0.0005
+  warmup_steps: 500

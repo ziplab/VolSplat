@@ -1,0 +1,75 @@
+{
+  "protocol_id": "re10k-stride-v1",
+  "protocol_family": "stride-v1 (dataset-isomorphic copy of dl3dv-stride-v1)",
+  "stride_frames": 6,
+  "context_ladder": [
+    2,
+    4,
+    8,
+    16,
+    32
+  ],
+  "targets_per_scene": 4,
+  "pose_condition": "P_gt (ground-truth context and target poses)",
+  "native_image_shape_wh": [
+    640,
+    360
+  ],
+  "eval_image_shape_hw": [
+    336,
+    560
+  ],
+  "patch_multiple": 112,
+  "grid_rationale": "336x560 is fixed by the lcm(14,16)=112 model hard constraint (DA3/YoNoSplat need /14; ours also needs /16 for the UniMatch depth head) and is the largest grid on that lattice under native 640x360. The crop is asymmetric -- 12.50% of width / 6.67% of height -- which is a cost, not a benefit. The load-bearing reason for choosing it is zero interpolation: GT is un-resampled real pixels (81.5% of native area retained).",
+  "resize_policy": "zero-interpolation centre crop: native 640x360 -> 560x336 by flooring each side to a multiple of 112; 12 rows cropped top and bottom (6.67% of height), 40 cols left and right (12.50% of width); 81.5% of native pixel area retained; GT is real pixels, never upsampled or padded",
+  "fth2_denominator": 2333184.0,
+  "near_far": [
+    0.5,
+    200.0
+  ],
+  "scene_selection": {
+    "rule": "scenes are the first 50, in ascending shard order (000000.torch, ...) and within a shard in the chunk's own scene order, that have at least (32-1)*6+1 = 187 frames and a constant native shape of exactly 640x360. The rule was fixed before any score existed.",
+    "allowlist_file": "re10k_stride6_scenes50.json",
+    "allowlist_sha256": "a5596b06ef9e02d800c2c72bf4bf03ee59f8611c180d3b3b13780e5350ebfef9",
+    "scene_count": 50,
+    "pool_size_640x360_at_selection": 1850,
+    "eligible_any_shape_at_selection": 1857,
+    "scanned_test_scenes": 7286,
+    "overlap_with_old_gap278_fixed50": 11,
+    "allowlist_is_input_not_product": true,
+    "ineligible_scene_action": "raise and name the scene; never substitute"
+  },
+  "source_data_root": "datasets/re10k",
+  "cells": {
+    "ctx2": {
+      "file": "re10k_stride6_ctx2v_tgt4v_scenes50.json",
+      "sha256": "b530b2746afc4aaca8c127235e3f32090704905a97ee5d7143633ca39ccf8fed",
+      "scenes": 50,
+      "targets_per_scene": 4
+    },
+    "ctx4": {
+      "file": "re10k_stride6_ctx4v_tgt4v_scenes50.json",
+      "sha256": "6fbc886b9835e76c34f17c1028c541d14726c0570ceee443b94262daf16bd956",
+      "scenes": 50,
+      "targets_per_scene": 4
+    },
+    "ctx8": {
+      "file": "re10k_stride6_ctx8v_tgt4v_scenes50.json",
+      "sha256": "0b89d291238faadb407ce91d969b711cfae5f0b86590c923e71a39e6835785de",
+      "scenes": 50,
+      "targets_per_scene": 4
+    },
+    "ctx16": {
+      "file": "re10k_stride6_ctx16v_tgt4v_scenes50.json",
+      "sha256": "b48744a19a3cbdfc87707e7fe8a6e96a2b3e216d7b3547c730ced1a0534367ae",
+      "scenes": 50,
+      "targets_per_scene": 4
+    },
+    "ctx32": {
+      "file": "re10k_stride6_ctx32v_tgt4v_scenes50.json",
+      "sha256": "74b4ff020ae11aca5542b908292439d6ad8fa98803065591b766066572c12df5",
+      "scenes": 50,
+      "targets_per_scene": 4
+    }
+  }
+}

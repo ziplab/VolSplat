@@ -1,0 +1,205 @@
+# @package _global_
+# VolSplat 2: Adaptive Unbounded Octree + Multi-View Dynamic Batching [2, 128]
+defaults:
+  - /experiment/final
+  - override /loss:
+    - mse
+    - l1
+    - ssim
+    - lpips
+    - depth
+    - opacity
+    - scale
+  - _self_
+
+dataset:
+  min_context_overlap: 0.45
+  view_sampler:
+    num_target_views: 32
+    num_context_views:
+      - 2
+      - 128
+    min_distance_between_context_views: 2
+    max_distance_between_context_views: 420
+    context_gap_warm_up_steps: 0
+    initial_min_distance_between_context_views: 2
+    initial_max_distance_between_context_views: 420
+    max_distance_to_context_views: 35
+    initial_max_distance_to_context_views: 35
+    extrapolation_prob: 0.12
+    log_uniform_context_views: true
+    dynamic_target_views: true
+    stratified_target_sampling: true
+    max_frame_stride_per_view: 28
+    extra_views_sampling_strategy: equal
+    ensure_target_capacity: true
+    target_views_floor: 8
+  roots:
+    - datasets/dl3dv_torch_960/1K
+    - datasets/dl3dv_torch_960/2K
+    - datasets/dl3dv_torch_960/3K
+    - datasets/dl3dv_torch_960/4K
+    - datasets/dl3dv_torch_960/5K
+    - datasets/dl3dv_torch_960/6K
+    - datasets/dl3dv_torch_960/7K
+    - datasets/dl3dv_torch_960/8K
+    - datasets/dl3dv_torch_960/9K
+    - datasets/dl3dv_torch_960/10K
+    - datasets/dl3dv_torch_960/11K
+  test_stage_roots:
+    - datasets/dl3dv_bench_torch_960
+  image_shape: [512, 960]
+  ori_image_shape: [540, 960]
+  resolution_context_schedule:
+    - start_step: 0
+      image_shape: [512, 960]
+      max_context_views: 128
+
+model:
+  encoder:
+    gaussian_adapter:
+      gaussian_scale_min: 0.05
+      gaussian_scale_max: 2.2
+      gaussian_scale_init: 0.65
+      gaussian_scale_parameterization: voxel_relative_softplus
+      gaussian_offset_parameterization: unbounded
+      gaussian_sh_dc_residual_scale: 0.18
+    gaussian_head_stable_initialization: false
+    vggt_max_long_side: 768
+    vggt_dense_head_bf16: true
+    vggt_dense_head_chunk_size: 2
+    spatial_feature_skip_upsample: true
+    epipolar_metric_scale_refine: false
+    sim3_robust_irls: true
+    unfreeze_camera_head: true
+    cam_loss_weight: 0.40
+    cam_prox_weight: 0.35
+    frontend_spatial_feature_dtype: bf16
+    appearance_cnn_stem: true
+    appearance_cnn_stem_version: v2_fast
+    appearance_cnn_channels: 24
+    appearance_cnn_chunk_size: 8
+    appearance_depth_refine: true
+    appearance_stem_bf16: true
+    surface_slot_conditioner: true
+    surface_slot_conditioner_projection_channels: 8
+    surface_slot_conditioner_hidden_channels: 32
+    surface_slot_conditioner_residual_layer: true
+    representative_local_geometry_conditioning: true
+    voxel_head_checkpoint_chunk: 524288
+    max_sparse_voxels_per_sample: 2800000
+    voxel_pixel_footprint_multiplier: 2.15
+    voxel_levels: 0
+    voxel_level_consensus: octree_bottom_up
+    voxel_level_content_mode: nyquist_geom
+    sparse_residual_signed: true
+    sparse_norm_track_running_stats: false
+    sparse_minkowski_memory_efficient: true
+    sparse_trunk_checkpoint: true
+    sparse_head_checkpoint: true
+    opacity_cull_threshold: 0.00392157
+    opacity_rectify_eps: 0.035
+    pose_free_prob: 0.55
+    train_pose_jitter_rot_deg: 0.4
+    train_pose_jitter_trans_frac: 0.008
+  decoder:
+    gsplat_rasterize_mode: classic
+    gsplat_depth_mode: ED
+    gsplat_packed: true
+    render_view_chunk_size: 4
+    render_activation_checkpoint: true
+
+loss:
+  mse:
+    weight: 2.0
+  l1:
+    weight: 0.25
+  ssim:
+    weight: 0.14
+    window_size: 11
+    sigma: 1.5
+  lpips:
+    weight: 0.11
+    apply_after_step: 0
+    lpips_loss_max_dim: 512
+    chunk_size: 4
+    activation_checkpoint: true
+    bf16: true
+  depth:
+    weight: 0.08
+    student: render
+    max_supervised_views: 4
+    metric_weight: 0.25
+    grad_weight: 0.40
+  opacity:
+    weight: 0.018
+    entropy_weight: 0.0045
+    warmup_steps: 50
+  scale:
+    weight: 0.012
+    soft_max_ratio: 1.20
+    aniso_weight: 0.001
+    max_aniso_ratio: 10.0
+
+wandb:
+  name: volsplat2_dl3dv
+  mode: disabled
+
+data_loader:
+  train:
+    num_workers: 6
+    persistent_workers: true
+    prefetch_factor: 3
+    batch_size: 1
+    dynamic_view_budget_batching: true
+    dynamic_batch_max_ctx_b4: 3
+    dynamic_batch_max_ctx_b3: 4
+    dynamic_batch_max_ctx_b2: 6
+  val:
+    num_workers: 0
+    persistent_workers: false
+  test:
+    num_workers: 1
+
+optimizer:
+  lr: 0.000065
+  lr_vggt: 0.0000015
+  lr_stem: 0.00010
+  warm_up_steps: 200
+  weight_decay: 0.01
+  foreach: false
+  fused: true
+  total_steps: 20010
+  betas: [0.9, 0.95]
+  final_lr_ratio: 0.05
+
+checkpointing:
+  every_n_train_steps: 2000
+  gate_step: null
+  save_top_k: -1
+  freeze_vggt: true
+  no_strict_load: true
+  pretrained_vggt: pretrained/vggt_omega_1b_512.pt
+  pretrained_model: null
+
+train:
+  l1_loss: false
+  mask_invalid_vggt_geometry: true
+  skip_out_of_memory_steps: true
+  out_of_memory_backward_headroom_gib: 3.5
+  skip_out_of_memory_backward: true
+  gc_interval: 50
+  print_log_every_n_steps: 10
+  eval_model_every_n_val: 0
+
+trainer:
+  max_steps: 20000
+  val_check_interval: 999999
+  num_sanity_val_steps: 0
+  ddp_static_graph: false
+  ddp_gradient_as_bucket_view: true
+  ddp_timeout_seconds: 21600
+  log_every_n_steps: 10
+  gradient_clip_val: 1.0
+
+output_dir: outputs/volsplat2_dl3dv

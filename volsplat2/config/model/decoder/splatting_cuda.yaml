@@ -1,0 +1,14 @@
+name: splatting_cuda
+render_view_chunk_size: 2
+render_activation_checkpoint: true
+gsplat_packed: false
+# gsplat 1.5.3's own defaults, restated so a run's resolved config records what
+# renderer produced its images.  eps2d dilates the projected covariance by
+# 0.3 px^2 -- a 0.5477 px floor on the rendered footprint -- and "classic" does
+# not compensate opacity for that dilation.  Report 20.6.5 measured Arm W's
+# median primitive below that floor at every context ladder.
+gsplat_rasterize_mode: classic
+gsplat_eps2d: 0.3
+
+gsplat_depth_mode: D
+gsplat_radius_clip: 0.0

@@ -1,0 +1,4 @@
+ssim:
+  weight: 0.20
+  window_size: 11
+  sigma: 1.5

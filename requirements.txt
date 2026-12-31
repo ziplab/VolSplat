@@ -1,22 +1,34 @@
-beartype==0.18.5
-colorama==0.4.6
-colorspacious==1.1.2
-dacite==1.8.1
-e3nn==0.5.1
-einops==0.8.0
-hydra-core==1.3.2
-jaxtyping==0.2.33
-lpips==0.1.4
-matplotlib==3.9.1
-moviepy==1.0.3
-numpy==1.24.4
-opencv_python==4.11.0.86
-Pillow==10.4.0
-plyfile==1.1
-pytorch_lightning==2.4.0
-scikit-image==0.24.0
-sk-video==1.1.10
-tabulate==0.9.0
-tqdm==4.66.4
-wandb==0.17.7
-git+https://github.com/dcharatan/diff-gaussian-rasterization-modified
+# Core deep learning & 3DGS rasterization
+# Install PyTorch + CUDA 12.1 separately first (see README.md):
+#   pip install torch==2.4.0 torchvision==0.19.0 torchaudio==2.4.0 --index-url https://download.pytorch.org/whl/cu121
+gsplat>=1.4.0
+pytorch-lightning>=2.2.0
+timm>=1.0.0
+einops>=0.7.0
+e3nn>=0.5.1
+jaxtyping>=0.2.28
+beartype>=0.17.2
+dacite>=1.8.1
+
+# Configuration & logging
+hydra-core>=1.3.2
+omegaconf>=2.3.0
+wandb>=0.16.0
+colorama>=0.4.6
+tabulate>=0.9.0
+tqdm>=4.66.0
+
+# Vision, metrics, and I/O
+lpips>=0.1.4
+numpy>=1.26.0,<2.0.0
+scipy>=1.11.0
+scikit-image>=0.22.0
+Pillow>=10.0.0
+opencv-python>=4.9.0
+imageio>=2.34.0
+imageio-ffmpeg>=0.4.9
+matplotlib>=3.8.0
+plyfile>=1.0.3
+safetensors>=0.4.2
+huggingface-hub>=0.23.0
+svg.py>=1.4.2

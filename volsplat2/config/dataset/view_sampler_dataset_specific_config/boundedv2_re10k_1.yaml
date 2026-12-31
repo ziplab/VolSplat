@@ -1,0 +1,12 @@
+# @package _global_
+
+dataset:
+  view_sampler:
+    num_target_views: 8
+    num_context_views: 6
+    min_distance_between_context_views: 45
+    max_distance_between_context_views: 135
+    min_distance_to_context_views: 0
+    warm_up_steps: 10000
+    initial_min_distance_between_context_views: 25 #25
+    initial_max_distance_between_context_views: 45 #45

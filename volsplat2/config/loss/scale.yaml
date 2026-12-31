@@ -1,0 +1,5 @@
+scale:
+  weight: 0.005
+  soft_max_ratio: 1.5
+  aniso_weight: 0.001
+  max_aniso_ratio: 12.0
