@@ -1,0 +1,161 @@
+defaults:
+  - dataset: re10k
+  - optional dataset/view_sampler_dataset_specific_config: ${dataset/view_sampler}_${dataset}
+  - model/encoder: volsplat
+  - model/decoder: splatting_cuda
+  - loss: [mse]
+
+wandb:
+  project: VolSplat
+  entity: "VolSplat"
+  name: "VolSplat"
+  mode: enabled    
+  workspace: VolSplat
+  tags: ["experiment", "VolSplat"]
+  id: null
+
+mode: train
+
+dataset:
+  overfit_to_scene: null
+
+data_loader:
+
+  train:
+    num_workers: 10 
+    persistent_workers: true
+    batch_size: 4
+    seed: 1234
+    dynamic_view_budget_batching: false
+    dynamic_batch_max_ctx_b4: 8
+    dynamic_batch_max_ctx_b3: 12
+    dynamic_batch_max_ctx_b2: 20
+  test:
+    num_workers: 4
+    persistent_workers: true
+    batch_size: 1
+    seed: 2345
+  val:
+    num_workers: 1
+    persistent_workers: true
+    batch_size: 1
+    seed: 3456
+
+optimizer:
+  fused: false
+  lr: 2.e-4   # 2
+  lr_vggt: 2.e-6
+  lr_stem: null
+  warm_up_steps: 2000
+  weight_decay: 0.01
+  foreach: null
+  total_steps: null
+  # AdamW's moments.  torch's own defaults; DA3 uses [0.9, 0.95].
+  betas: [0.9, 0.999]
+  # Where the cosine tail lands, as a fraction of the peak learning rate.
+  # null keeps OneCycleLR's floor of max_lr / 2.5e5.  DA3 floors at 0.1.
+  final_lr_ratio: null
+
+checkpointing:
+  load: null
+  every_n_train_steps: 5000
+  gate_step: null
+  save_top_k: 5
+  pretrained_model: null
+  pretrained_vggt: pretrained/vggt_omega_1b_512.pt
+  freeze_vggt: false
+  no_strict_load: false
+  resume: false
+
+train:
+  depth_mode: null
+  mask_invalid_vggt_geometry: false
+  # Written here at the dataclass default so an arm can turn it on without a
+  # `+` on the command line.  Off means a scene that will not fit kills the run,
+  skip_out_of_memory_steps: false
+  max_consecutive_out_of_memory_skips: 20
+  # The two gates that refuse a step before the backward Lightning runs outside
+  # `training_step`, both inert at 0.0 and both written here for the same reason
+  # as the key above.  The ceiling on the forward peak came first and did not
+  # hold -- it was calibrated on the steps that survived their backward, which is
+  # headroom floor replaces it and asks the card what is left instead.
+  out_of_memory_forward_peak_ceiling_gib: 0.0
+  out_of_memory_backward_headroom_gib: 0.0
+  # And the one that stops guessing.  Both keys above predict the backward's
+
+
+  # death: the forward gate caught it and the arm ran 28 more steps, which is
+  # the distinction the whole argument rests on.  On, the backward runs under
+  # `no_sync`,
+  # the eight ranks vote, and a step that ran out of memory is dropped whole.
+  # Off, Lightning's own backward runs and gradients are reduced inside it,
+  skip_out_of_memory_backward: false
+  # Steps between manual gc.collect() calls, with the cyclic collector off in
+  # between.  0 leaves Python's collector exactly as it was.  DA3 uses 500.
+  gc_interval: 0
+  # Whether that same cadence also returns the allocator's cache to the driver,
+  # and does it at both validation boundaries, as DA3 does.  Inert unless
+  # `gc_interval` is positive, because the callback that reads it is only built
+  # then.
+  gc_trim_cuda_cache: true
+  extended_visualization: false
+  print_log_every_n_steps: 100
+  eval_model_every_n_val: 2  # quantitative evaluation every n val
+  eval_data_length: 999999
+  fixed_eval_index_path: null
+  fixed_eval_strict_protocol: false
+  fixed_eval_image_shape: null
+  fixed_eval_num_target_views: null
+  # Optional deterministic multi-protocol sweep. When set, this takes precedence
+  # over the legacy fixed_eval_* fields above.
+  fixed_eval_protocols: null
+  eval_deterministic: false
+  eval_time_skip_steps: 3
+  eval_save_model: true
+  l1_loss: false
+  intermediate_loss_weight: 0.9
+  no_viz_video: false
+  viz_depth: false
+  # How many validation scenes per pass leave images and videos on disk.
+  # Gates only what is drawn, never what is measured.  0 means no cap.
+  viz_max_scenes: 4
+  forward_depth_only: false
+  train_ignore_large_loss: 0.
+  no_log_projections: false
+  validation_lpips_metric_max_dim: 0
+
+test:
+  output_path: outputs/test
+  compute_scores: true
+  eval_time_skip_steps: 0
+  save_image: false
+  save_video: false
+  save_gt_image: false
+  save_input_images: false
+  save_depth: false
+  save_depth_npy: false
+  save_depth_concat_img: false
+  save_gaussian: false
+  render_chunk_size: null
+  stablize_camera: false
+  stab_camera_kernel: 50
+  lpips_metric_max_dim: 0
+
+seed: 111123
+
+trainer:
+  max_steps: -1
+  val_check_interval: 0.1
+  gradient_clip_val: 0.5
+  num_sanity_val_steps: 2
+  num_nodes: 1
+  precision: 32-true
+  accumulate_grad_batches: 1
+  ddp_static_graph: true
+  ddp_gradient_as_bucket_view: false
+  ddp_timeout_seconds: 1800
+  log_every_n_steps: 50
+
+output_dir: outputs/tmp
+
+use_plugins: false

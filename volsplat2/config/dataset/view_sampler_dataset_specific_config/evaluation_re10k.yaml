@@ -1,0 +1,5 @@
+# @package _global_
+
+dataset:
+  view_sampler:
+    index_path: assets/re10k_evaluation/re10k_ctx_6v_tgt_8v_n50.json

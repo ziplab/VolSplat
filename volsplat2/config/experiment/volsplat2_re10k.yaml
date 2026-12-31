@@ -1,0 +1,31 @@
+# @package _global_
+# VolSplat 2: RealEstate10K / ACID Adaptation Configuration
+defaults:
+  - /experiment/volsplat2_dl3dv
+  - _self_
+
+dataset:
+  name: re10k
+  roots:
+    - datasets/re10k
+  image_shape: [256, 448]
+  ori_image_shape: [360, 640]
+  view_sampler:
+    num_context_views:
+      - 6
+      - 32
+    num_target_views: 8
+
+optimizer:
+  lr: 1.e-4
+  lr_vggt: 1.e-6
+  warm_up_steps: 200
+
+checkpointing:
+  pretrained_model: checkpoints/volsplatpp_dl3dv_512x960.ckpt
+  no_strict_load: false
+
+wandb:
+  name: volsplat2_re10k
+
+output_dir: outputs/volsplat2_re10k

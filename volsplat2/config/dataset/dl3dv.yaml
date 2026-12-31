@@ -1,0 +1,42 @@
+defaults:
+  - view_sampler: boundedv2_360
+
+name: dl3dv
+roots: [datasets/dl3dv]
+test_stage_roots: null
+make_baseline_1: false
+augment: true
+
+image_shape: [270, 480]
+target_image_shape: null
+background_color: [0.0, 0.0, 0.0]
+cameras_are_circular: false
+
+baseline_epsilon: 1e-3
+max_fov: 100.0
+
+skip_bad_shape: true
+near: -1.
+far: -1.
+baseline_scale_bounds: false
+shuffle_val: true
+test_len: -1
+test_chunk_interval: 1
+sort_target_index: true
+sort_context_index: true
+
+train_times_per_scene: 1
+test_times_per_scene: 1
+ori_image_shape: [270, 480]
+overfit_max_views: 148
+use_index_to_load_chunk: false
+
+mix_tartanair: false
+no_mix_test_set: true
+load_depth: false
+
+# DL3DV images are OPENCV-distorted while the renderer uses pinhole rays. Fresh
+# 960p recipes provide a per-scene sidecar and require correction before crop.
+distortion_metadata_path: null
+require_undistorted_pinhole: false
+distortion_intrinsics_tolerance: 1.e-5

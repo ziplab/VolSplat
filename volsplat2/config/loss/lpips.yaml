@@ -1,0 +1,11 @@
+lpips:
+  weight: 0.05
+  apply_after_step: 150_000
+  lpips_loss_max_dim: 0
+  # How many target images go through VGG at once.  0 is every image at once,
+  # which is what every arm sealed before 2026-08-22 did.  DA3 uses 1.
+  chunk_size: 0
+  # Recompute each chunk during backward instead of keeping its activations.
+  # Only meaningful with chunk_size > 0.
+  activation_checkpoint: false
+  bf16: false

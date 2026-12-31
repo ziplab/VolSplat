@@ -1,0 +1,287 @@
+name: volsplat
+
+num_depth_candidates: 128
+num_surfaces: 1
+
+gaussians_per_pixel: 1
+
+gaussian_adapter:
+  gaussian_scale_min: 1e-10
+  gaussian_scale_max: 3.
+  sh_degree: 2
+  # Legacy recipes use absolute world-space scales. Repaired Direct3D recipes
+  # override this with bounded ratios of the final per-sample voxel resolution.
+  gaussian_scale_parameterization: world
+  # Where the scale map should sit when the head's raw output is ~0, which is
+  # where these recipes start: the sparse Gaussian head is built without a scale
+  # bias unless `gaussian_head_stable_initialization` is on. `null` means "leave
+  # the map alone", which is what every sealed arm did and must keep doing --
+  # a sigmoid at raw 0 is already its own midpoint. Only the softplus map
+  # (report 20.31 step W7) needs to say anything here, because bare softplus
+  # would start at min + log 2 instead of at the sigmoid's midpoint, and W7 has
+  # to share W5's init to be a one-variable ablation of it.
+  gaussian_scale_init: null
+  gaussian_rotation_identity_residual: false
+  gaussian_offset_max_voxel_ratio: null
+  # Both historical offset maps saturate, and a saturating map on this quantity
+  # is an absorbing state: the gradient reaches exactly zero in float32 and the
+  # Gaussian can never move again (report 17.42 measured it on DA3, 20.5 step
+  # W0 repairs it). "saturating" stays the default so every sealed checkpoint
+  # keeps reproducing bit-for-bit; Arm W opts into "unbounded".
+  gaussian_offset_parameterization: saturating
+  gaussian_sh_dc_residual_scale: 0.1
+
+d_feature: 128
+
+visualizer:
+  num_samples: 8
+  min_resolution: 256
+  export_ply: false
+
+unimatch_weights_path: "pretrained/gmdepth-scale1-resumeflowthings-scannet-5d9d7964.pth"
+multiview_trans_attn_split: 2
+costvolume_unet_feat_dim: 128
+costvolume_unet_channel_mult: [1,1,1]
+costvolume_unet_attn_res: []
+depth_unet_feat_dim: 64
+depth_unet_attn_res: []
+depth_unet_channel_mult: [1, 1, 1]
+downscale_factor: 4
+shim_patch_size: 4
+
+local_mv_match: 2
+
+# VGGT-Omega feature adapter and metric-scale alignment
+vggt_feature_dim: 2048
+vggt_project_dim: 768
+vggt_align_metric_scale: true
+vggt_scale_epsilon: 1.e-6
+# A value of 1 only rejects complete near/far saturation. Stricter experiments
+# can lower this without imposing an arbitrary cap on otherwise valid scales.
+vggt_max_depth_bound_fraction: 1.0
+vggt_activation_checkpointing: false
+# Historical checkpoints scale Omega depth and use dataset rays. The Sim(3)
+# diagnostic instead preserves Omega's jointly predicted depth/K/pose geometry
+# and aligns that reconstruction to the dataset world coordinate system.
+vggt_geometry_mode: dataset_camera_scaled_depth
+
+# Which frozen frontend produces depth and the four intermediate feature scales.
+# da3_giant swaps in the released DA3-GIANT weights the 20.098975 matched-v1 bar
+# was measured on; it is a 14-pixel-patch ViT-g with cat_token, so an arm that
+# selects it must also set vggt_feature_dim: 3072.
+depth_backbone: vggt_omega
+da3_process_res: 504
+da3_camera_conditioning: sealed
+da3_config_path: null
+da3_weights_path: null
+
+# Feature-to-voxel regressor. direct_3d bypasses DPT/2D regression and sends a
+# compact projection of the four Omega feature scales directly to SparseUNet.
+regressor_mode: legacy_2d
+direct_feature_channels_per_scale: 16
+direct_feature_group_norm_groups: 0
+direct_append_rgb_features: false
+
+# Disabled by default for compatibility with existing checkpoints. Fresh
+# Direct3D runs enable this to start from low-opacity, isotropic, centered
+# Gaussians with an identity rotation prior.
+gaussian_head_stable_initialization: false
+gaussian_head_initial_opacity: 0.02
+gaussian_head_initial_scale: 0.25
+# Batch size is one per GPU. Repaired pilots disable running statistics so the
+# sparse path uses the current scene distribution in both train and eval modes.
+sparse_norm_track_running_stats: true
+sparse_regressor_type: unet
+sparse_unet_base_channels: 64
+sparse_unet_num_blocks: 3
+# Arm AV-B (report 20.222).  Inert unless sparse_regressor_type is
+# metric_convnext.  The dilations are in units of the coarse voxel edge e0;
+# the lattice factor converts them to the shared integer lattice the sparse
+# tensor lives on, so a run that refines that lattice keeps its world-space
+# receptive field instead of shrinking it by the refinement factor.
+sparse_metric_dilations: [1, 2, 4, 8, 8, 4, 2, 1]
+sparse_metric_lattice_factor: 1
+sparse_metric_mlp_ratio: 4
+
+# Aggregate pixels within each voxel-view before averaging across views. The
+# confidence map uses VGGT's bounded equivalent of its 1 + exp(logit) output.
+surface_merge_view_balanced: false
+surface_merge_use_vggt_confidence: false
+surface_merge_append_statistics: false
+surface_anchor_position_mode: mean
+# `anchor` keeps the RGB from the same observed pixel selected as the medoid
+# surface anchor instead of averaging colors across the whole voxel.
+surface_color_aggregation_mode: mean
+# One sparse anchor can retain several observed point/color rows for its output
+# surfaces without duplicating the MinkowskiEngine feature coordinate.
+surface_representation_mode: aggregate
+surface_representative_color_weight: 1.0
+# When enabled, additional slots prefer source views not yet represented in
+# the voxel before selecting another point from an already-covered view.
+surface_representatives_view_diverse: false
+surface_representatives_append_to_sparse_features: false
+# The default keeps one observed Omega row per representative. local_pool
+# retains the same anchors and colors but pools Omega evidence from the spatial
+# subcluster assigned to each representative; it is valid only for a
+# representative Gaussian regression head.
+representative_feature_aggregation_mode: point
+# Supply each representative geometry head with the weighted centroid offset,
+# spatial spread, and mass of its assigned local point subcluster. This does not
+# pool or alter the representative Omega feature row.
+representative_local_geometry_conditioning: false
+# Optional per-representative residual on the existing Gaussian slots. The
+# sparse U-Net width and Gaussian count stay unchanged; old checkpoints retain
+# their exact state dict because no conditioner module exists while disabled.
+surface_slot_conditioner: false
+surface_slot_conditioner_projection_channels: 8
+surface_slot_conditioner_hidden_channels: 32
+# Preserve the historical slot-indexed 4x38 sparse head by default. The
+# representative_full mode instead applies one shared full Gaussian regressor
+# to each selected surface representative.
+surface_gaussian_head_mode: shared_voxel
+representative_gaussian_head_hidden_channels: 128
+representative_gaussian_head_omega_channels: 96
+representative_gaussian_head_metadata_channels: 32
+# The representative_geometry_residual mode keeps the shared voxel head as the
+# appearance/base prediction and learns only slot-specific geometry residuals.
+# These widths are inert while the default shared_voxel mode is selected.
+representative_geometry_residual_hidden_channels: 128
+representative_geometry_residual_omega_channels: 64
+representative_geometry_residual_rgb_channels: 16
+representative_geometry_residual_xyz_channels: 16
+representative_geometry_residual_confidence_channels: 8
+representative_geometry_residual_base_channels: 32
+# The geometry+SH mode keeps the geometry residual above and adds a second,
+# zero-initialized residual only to the 27 raw SH coefficients.
+representative_sh_residual_hidden_channels: 128
+representative_sh_residual_omega_channels: 64
+representative_sh_residual_rgb_channels: 16
+representative_sh_residual_xyz_channels: 8
+representative_sh_residual_confidence_channels: 8
+representative_sh_residual_ray_channels: 16
+representative_sh_residual_support_channels: 16
+representative_sh_residual_base_channels: 32
+surface_merge_min_view_confidence: 0.05
+surface_merge_view_confidence_floor: 0.1
+surface_merge_view_confidence_power: 0.5
+
+# Optional natural-merge controller. Ratios are measured against one HxW image
+# plane, not VxHxW samples, so the anchor budget is stable as context grows.
+# Samples above the maximum are progressively requantized before the emergency
+# hard cap is considered.
+surface_merge_target_voxel_to_pixel_ratio: null
+# Optional lower density bound. When set, overly coarse samples are requantized
+# with finer voxels before the existing upper-bound controller runs.
+surface_merge_min_voxel_to_pixel_ratio: null
+surface_merge_refine_min_resolution: 0.001
+surface_merge_refine_max_scale: 16.0
+surface_merge_refine_max_steps: 6
+surface_merge_refine_margin: 0.95
+surface_merge_requantize_max_resolution: 0.4
+surface_merge_requantize_max_scale: 2.0
+surface_merge_requantize_max_steps: 4
+surface_merge_requantize_margin: 1.05
+# Derive a finite, per-sample convergence ceiling from the projected 3D span.
+# Fixed max resolution/scale remain the conservative default for other recipes.
+surface_merge_requantize_geometry_ceiling: false
+# Abort immediately if the target ratio is missed, the ceiling is saturated, or
+# the emergency hard cap drops any natural voxel.
+surface_merge_strict_health: false
+
+# return depth
+supervise_intermediate_depth: true
+return_depth: true
+
+# mv_unimatch
+num_scales: 1
+upsample_factor: 4
+lowest_feature_resolution: 4
+depth_unet_channels: 128
+grid_sample_disable_cudnn: false
+
+# depthsplat color branch
+large_gaussian_head: false
+color_large_unet: false
+init_sh_input_img: true
+feature_upsampler_channels: 64
+gaussian_regressor_channels: 64
+
+# only depth
+train_depth_only: false
+
+# voxel resolution for sparse 3D convolution
+voxel_resolution: 0.001  # 单位: 米, 默认1mm体素
+max_sparse_voxels_per_sample: null
+voxel_resolution_mode: fixed
+voxel_pixel_footprint_multiplier: 8.0
+voxel_resolution_min: 0.001
+# null means no upper clamp. 1.0 stays the default so sealed runs are unaffected;
+# see the encoder cfg field for why only the lower bound has a job.
+voxel_resolution_max: 1.0
+
+# Arm TR (report 20.281).  Read only by sparse_regressor_type:
+# sparse_transformer, the one trunk here with no convolution in it.  The window
+# is a count of voxels along a space-filling curve rather than a box of space,
+# so its cost does not move when the lattice is refined and its reach in metres
+# is what adapts instead.
+sparse_transformer_num_heads: 4
+sparse_transformer_window_size: 1024
+sparse_transformer_mlp_ratio: 4
+sparse_transformer_checkpoint_blocks: false
+
+# The three keys that make 32 context views fit at 512x960 on an 80 GiB card
+# (report 20.320, 20.321).  They are listed here, at their sealed-path values,
+# only so that an experiment file can override them with plain yaml; Hydra
+# composes this group in struct mode, so a key absent from this file can be set
+# from an experiment only with a `+` on the command line, which puts a model
+# decision in a launcher argument instead of in the config that is archived
+# beside the checkpoint.  Every value below is the dataclass default, so adding
+# them changes no run's behaviour.
+#
+# `sparse_trunk_checkpoint` recomputes the sparse UNet one block at a time in
+# backward.  `frontend_spatial_feature_dtype` casts the frozen frontend's
+# spatial features, which are inference-only and carry no gradient.
+# `sparse_minkowski_memory_efficient` asks MinkowskiEngine for the
+# memory-efficient kernel-map strategy instead of the speed-first default; it is
+# the one knob that reaches MinkowskiEngine's own C++ allocations, which cannot
+# see the blocks PyTorch has cached, and it is what turned the Gaussian head's
+# `std::bad_alloc` into a run that finishes.
+sparse_trunk_checkpoint: false
+frontend_spatial_feature_dtype: fp32
+sparse_minkowski_memory_efficient: false
+
+appearance_cnn_stem: false
+appearance_cnn_channels: 32
+appearance_cnn_chunk_size: 4
+radial_contraction: false
+radial_contraction_quantile: 0.25
+
+vggt_lora_enabled: false
+vggt_lora_r: 32
+vggt_lora_alpha: 32.0
+vggt_lora_patch_embed_start: 12
+vggt_dense_head_chunk_size: 4
+vggt_geo_anchor_weight: 0.0
+pose_free_prob: 0.0
+
+# VolSplat 2 v5 defaults
+vggt_max_long_side: null
+vggt_dense_head_bf16: false
+spatial_feature_skip_upsample: false
+appearance_cnn_stem_version: v1
+appearance_depth_refine: false
+appearance_stem_bf16: false
+voxel_levels: 1
+voxel_level_consensus: "off"
+voxel_level_refine_min_support: 0
+voxel_level_content_mode: "off"
+sparse_residual_signed: false
+opacity_cull_threshold: 0.0
+opacity_rectify_eps: 0.0
+train_pose_jitter_rot_deg: 0.0
+train_pose_jitter_trans_frac: 0.0
+epipolar_metric_scale_refine: false
+sim3_robust_irls: false
+surface_slot_conditioner_residual_layer: false
+surface_slot_conditioner_include_rgb: false
+voxel_head_checkpoint_chunk: 0

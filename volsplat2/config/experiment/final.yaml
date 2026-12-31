@@ -1,0 +1,174 @@
+# @package _global_
+# Final LP960 recipe: frozen VGGT-Omega, mult4, native LPIPS, 512x960.
+defaults:
+- override /dataset: dl3dv
+- override /model/encoder: volsplat
+- override /loss:
+  - mse
+  - lpips
+  - depth
+- _self_
+dataset:
+  view_sampler:
+    num_target_views: 16
+    num_context_views:
+    - 2
+    - 32
+    min_distance_between_context_views: 2
+    max_distance_between_context_views: 400
+    context_gap_warm_up_steps: 100000
+    initial_min_distance_between_context_views: 2
+    initial_max_distance_between_context_views: 80
+    extra_views_sampling_strategy: equal
+    ensure_target_capacity: true
+    target_views_floor: 4
+  roots: []
+  test_stage_roots: null
+  image_shape:
+  - 512
+  - 960
+  near: 0.5
+  far: 200.0
+  ori_image_shape:
+  - 540
+  - 960
+  use_index_to_load_chunk: true
+  highres: true
+  error_data_path: null
+  skip_error_data: true
+  resolution_context_schedule:
+  - start_step: 0
+    image_shape:
+    - 512
+    - 960
+    max_context_views: 32
+  min_context_overlap: 0.7
+  min_context_overlap_redraws: 8
+model:
+  encoder:
+    num_surfaces: 2
+    gaussian_adapter:
+      gaussian_scale_min: 0.35
+      gaussian_scale_parameterization: voxel_relative
+      gaussian_offset_parameterization: unbounded
+    vggt_max_depth_bound_fraction: 0.9
+    regressor_mode: direct_3d
+    surface_merge_view_balanced: true
+    surface_merge_use_vggt_confidence: true
+    surface_merge_append_statistics: true
+    surface_anchor_position_mode: confidence_medoid
+    surface_color_aggregation_mode: surface
+    surface_representation_mode: multi_representative
+    surface_slot_conditioner: true
+    surface_merge_requantize_max_resolution: 1.2
+    surface_merge_requantize_max_scale: 6.0
+    surface_merge_requantize_max_steps: 12
+    surface_merge_requantize_margin: 1.1
+    surface_merge_requantize_geometry_ceiling: true
+    voxel_resolution: 0.12
+    voxel_resolution_mode: pixel_footprint
+    voxel_pixel_footprint_multiplier: 4.0
+    voxel_resolution_max: null
+    sparse_trunk_checkpoint: true
+    frontend_spatial_feature_dtype: bf16
+    sparse_minkowski_memory_efficient: true
+  decoder:
+    render_view_chunk_size: 1
+loss:
+  lpips:
+    apply_after_step: 0
+    chunk_size: 1
+    activation_checkpoint: true
+  depth:
+    student: scatter
+wandb:
+  name: volsplat-final
+  mode: disabled
+data_loader:
+  train:
+    num_workers: 1
+    batch_size: 1
+  test:
+    num_workers: 1
+  val:
+    num_workers: 0
+    persistent_workers: false
+optimizer:
+  lr_vggt: 0.0
+  warm_up_steps: 250
+  foreach: false
+  total_steps: 150010
+  betas:
+  - 0.9
+  - 0.95
+  final_lr_ratio: 0.1
+checkpointing:
+  every_n_train_steps: 1000
+  gate_step: 2000
+  save_top_k: -1
+  freeze_vggt: true
+  pretrained_vggt: null
+train:
+  mask_invalid_vggt_geometry: true
+  skip_out_of_memory_steps: true
+  out_of_memory_backward_headroom_gib: 8.0
+  skip_out_of_memory_backward: true
+  gc_interval: 500
+  print_log_every_n_steps: 1
+  eval_model_every_n_val: 0
+  eval_data_length: 50
+  fixed_eval_protocols:
+  - tag: ctx2
+    index_path: assets/dl3dv_evaluation/dl3dv_ctx_2v_gap179_tgt_4v_h180_scenes50.json
+    image_shape:
+    - 512
+    - 960
+    num_context_views: 2
+    num_target_views: 4
+    enforce_strict_protocol: true
+  - tag: ctx4
+    index_path: assets/dl3dv_evaluation/dl3dv_ctx_4v_gap179_tgt_4v_h180_scenes50.json
+    image_shape:
+    - 512
+    - 960
+    num_context_views: 4
+    num_target_views: 4
+    enforce_strict_protocol: true
+  - tag: ctx8
+    index_path: assets/dl3dv_evaluation/dl3dv_ctx_8v_gap179_tgt_4v_h180_scenes50.json
+    image_shape:
+    - 384
+    - 688
+    num_context_views: 8
+    num_target_views: 4
+    enforce_strict_protocol: true
+  - tag: ctx16
+    index_path: assets/dl3dv_evaluation/dl3dv_ctx_16v_gap179_tgt_4v_h180_scenes50.json
+    image_shape:
+    - 320
+    - 576
+    num_context_views: 16
+    num_target_views: 4
+    enforce_strict_protocol: true
+  - tag: ctx32
+    index_path: assets/dl3dv_evaluation/dl3dv_ctx_32v_gap179_tgt_4v_h180_scenes50.json
+    image_shape:
+    - 256
+    - 480
+    num_context_views: 32
+    num_target_views: 4
+    enforce_strict_protocol: true
+  eval_save_model: false
+  no_log_projections: true
+  validation_lpips_metric_max_dim: 512
+test:
+  lpips_metric_max_dim: 512
+trainer:
+  max_steps: 150000
+  val_check_interval: 5000
+  num_sanity_val_steps: 1
+  ddp_static_graph: false
+  ddp_gradient_as_bucket_view: true
+  ddp_timeout_seconds: 21600
+  log_every_n_steps: 1
+output_dir: null

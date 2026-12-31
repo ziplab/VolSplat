@@ -1,0 +1,22 @@
+depth:
+  # DA3's native GS coefficient (da3/configs/train/da3gs_train_static.yaml).
+  weight: 0.01
+  apply_after_step: 0
+  depth_min: 1.0e-2
+  teacher: frontend
+  # 0 supervises every context view.  Only `student: render` needs a cap: that
+  # student is rasterised into each supervised context camera and the ladder
+  # runs to 32 views at 512x960.  `student: scatter` is cheap enough to leave
+  # this at 0.
+  max_supervised_views: 0
+  # `render` is the sealed default and the faithful analogue of DA3's dense
+  # per-pixel depth.  `scatter` projects the Gaussian centres and takes the
+  # nearest z per pixel instead -- sparse, opacity-blind, and cheap enough to
+  # supervise every view.  See `src/geometry/gaussian_depth.py`.
+  student: render
+  # Both read only under `student: scatter`, and refused at construction if set
+  # beside `render`, so a recipe cannot claim a behaviour it does not get.
+  student_downsample: 1
+  student_opacity_floor: 0.0
+  metric_weight: 0.0
+  grad_weight: 0.0
